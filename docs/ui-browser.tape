@@ -4,13 +4,13 @@ Output "docs/browser.png"
 Require ./bin/postgres-tui
 
 Set Shell "zsh"
-Set FontSize 15
-Set FontFamily "SF Mono"
+Set FontSize 16
+Set FontFamily "FiraCode Nerd Font Mono"
 Set Theme "Dracula"
 Set Width 1600
-Set Height 1000
+Set Height 960
 Set TypingSpeed 0.015s
-Set Padding 10
+Set Padding 16
 Set Framerate 20
 
 Hide
@@ -60,6 +60,11 @@ Screenshot docs/object-search.png
 Sleep 0.25s
 Escape
 Sleep 0.35s
+
+# Object names — per-segment colors across the full list
+Sleep 0.5s
+Screenshot docs/name-colors.png
+Sleep 0.25s
 
 # SQL query with syntax colors + autocomplete
 Type ";"

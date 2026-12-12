@@ -36,6 +36,10 @@ ER diagram for the current schema:
 
 ![ERD](docs/erd.png)
 
+Object names colored per segment — the same word gets the same color everywhere:
+
+![Name colors](docs/name-colors.png)
+
 ## Quick Install
 
 ```bash
