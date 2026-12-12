@@ -21,6 +21,11 @@ type sequencedDataMsg struct {
 	seq int
 }
 
+type sequencedCountMsg struct {
+	types.TableRowCountMsg
+	seq int
+}
+
 // Update implements tea.Model.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -287,6 +292,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case types.TableDataLoadedMsg:
 		return m.applyTableData(msg)
+
+	case sequencedCountMsg:
+		if msg.seq != m.contentSeq {
+			return m, nil
+		}
+		return m.applyRowCount(msg.TableRowCountMsg)
 
 	case types.QueryResultMsg:
 		m.Loading = false
@@ -1354,21 +1365,65 @@ func (m Model) applyTableData(msg types.TableDataLoadedMsg) (tea.Model, tea.Cmd)
 	if len(msg.Result.Rows) == 0 && offset > 0 && m.CurrentObject != nil {
 		prev := max(offset-m.PageSize, 0)
 		if prev != offset {
-			return m.beginTableData(*m.CurrentObject, prev, m.PageSize)
+			nm, cmd := m.beginTableData(*m.CurrentObject, prev, m.PageSize)
+			nm.dataLandLast = m.dataLandLast
+			return nm, cmd
 		}
 	}
 	m.TableData = msg.Result
 	m.DataOffset = offset
 	m.DataCursor = clampRowCursor(0, len(msg.Result.Rows))
+	m.dataLastPage = m.dataLandLast
+	if m.dataLandLast {
+		m.DataCursor = clampRowCursor(len(msg.Result.Rows)-1, len(msg.Result.Rows))
+		m.dataLandLast = false
+	}
 	m.DataCol = 0
 	m.Screen = types.ScreenTableData
 	m.Focus = focusContent
 	return m, nil
 }
 
+// applyRowCount loads the last page of the current table from its exact row count.
+func (m Model) applyRowCount(msg types.TableRowCountMsg) (tea.Model, tea.Cmd) {
+	m.Loading = false
+	if msg.Err != nil {
+		m.Err = msg.Err
+		return m, nil
+	}
+	if m.CurrentObject == nil || m.PageSize <= 0 {
+		return m, nil
+	}
+	off := 0
+	if msg.Count > 0 {
+		off = (msg.Count - 1) / m.PageSize * m.PageSize
+	}
+	nm, cmd := m.beginTableData(*m.CurrentObject, off, m.PageSize)
+	nm.dataLandLast = true
+	return nm, cmd
+}
+
+// beginLastPage counts the current table's rows so G can land on the last page.
+func (m Model) beginLastPage() (tea.Model, tea.Cmd) {
+	o := *m.CurrentObject
+	m.Err = nil
+	m.dataLandLast = false
+	m.contentSeq++
+	seq := m.contentSeq
+	m.Loading = true
+	base := m.Cmds.CountTableRows(o.Schema, o.Name)
+	return m, func() tea.Msg {
+		c := base().(types.TableRowCountMsg)
+		return sequencedCountMsg{TableRowCountMsg: c, seq: seq}
+	}
+}
+
 func (m Model) tableDataHasMore() bool {
 	if m.TableData.Truncated {
 		return true
+	}
+	if m.dataLastPage {
+		return false
 	}
 	return m.PageSize > 0 && len(m.TableData.Rows) == m.PageSize
 }
@@ -1404,6 +1459,7 @@ func (m Model) beginTableData(o types.SchemaObject, offset, limit int) (Model, t
 	}
 	m.Err = nil
 	m = m.setCurrentObject(o)
+	m.dataLandLast = false
 	m.contentSeq++
 	seq := m.contentSeq
 	m.Loading = true
@@ -1578,6 +1634,9 @@ func (m Model) keysTableData(key string) (tea.Model, tea.Cmd) {
 	case "g":
 		m.DataCursor = clampRowCursor(0, nRows)
 	case "G":
+		if m.Cmds != nil && m.CurrentObject != nil && m.tableDataHasMore() {
+			return m.beginLastPage()
+		}
 		m.DataCursor = clampRowCursor(nRows-1, nRows)
 	case "0":
 		m.DataCol = 0

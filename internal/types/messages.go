@@ -79,6 +79,12 @@ type TableDataLoadedMsg struct {
 	Err    error
 }
 
+// TableRowCountMsg is emitted after counting a table's rows.
+type TableRowCountMsg struct {
+	Count int
+	Err   error
+}
+
 // QueryResultMsg is emitted after running a query.
 type QueryResultMsg struct {
 	Result QueryResult
