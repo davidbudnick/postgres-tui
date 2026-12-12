@@ -4,13 +4,13 @@ Output "docs/browser.png"
 Require ./bin/postgres-tui
 
 Set Shell "zsh"
-Set FontSize 15
-Set FontFamily "SF Mono"
+Set FontSize 16
+Set FontFamily "FiraCode Nerd Font Mono"
 Set Theme "Dracula"
 Set Width 1600
-Set Height 1000
+Set Height 960
 Set TypingSpeed 0.015s
-Set Padding 10
+Set Padding 16
 Set Framerate 20
 
 Hide
@@ -38,6 +38,22 @@ Enter
 Sleep 2.5s
 Screenshot docs/table-data.png
 Sleep 0.25s
+
+# Row detail
+Enter
+Sleep 0.8s
+Screenshot docs/row-detail.png
+Sleep 0.25s
+Type "/"
+Sleep 0.25s
+Type "price"
+Sleep 0.8s
+Screenshot docs/row-detail-search.png
+Sleep 0.25s
+Escape
+Sleep 0.3s
+Escape
+Sleep 0.4s
 
 # Structure
 Type "D"
