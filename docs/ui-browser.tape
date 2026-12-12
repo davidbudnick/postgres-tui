@@ -61,6 +61,11 @@ Sleep 0.25s
 Escape
 Sleep 0.35s
 
+# Object names — per-segment colors across the full list
+Sleep 0.5s
+Screenshot docs/name-colors.png
+Sleep 0.25s
+
 # SQL query with syntax colors + autocomplete
 Type ";"
 Sleep 1.5s
