@@ -67,6 +67,26 @@ Sleep 0.4s
 Escape
 Sleep 0.5s
 
+# Row detail with expanded jsonb
+Type "/"
+Sleep 0.25s
+Type "products"
+Sleep 0.9s
+Down
+Sleep 0.5s
+Enter
+Sleep 2.5s
+Enter
+Sleep 1.0s
+Screenshot docs/row-detail-json.png
+Sleep 0.25s
+Escape
+Sleep 0.4s
+Escape
+Sleep 0.4s
+Escape
+Sleep 0.5s
+
 # Object search
 Type "/"
 Sleep 0.25s
