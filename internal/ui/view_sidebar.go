@@ -272,10 +272,17 @@ func (m Model) viewWorkspace() string {
 		bodyHeight = 6
 	}
 
-	// Two panes: tree | content (TablePlus proportions — content dominates).
+	sw, cw := m.workspaceWidths()
+	sidebar := m.viewSidebar(sw, bodyHeight)
+	content := m.viewContentPane(cw, bodyHeight)
+	body := joinHorizontal(sidebar, content)
+	return header + "\n" + body + "\n" + footer
+}
+
+// workspaceWidths returns the tree and content pane widths for the current terminal width.
+func (m Model) workspaceWidths() (int, int) {
 	sw := sidebarTreeWidth
 	if m.Width > 0 {
-		// ~28% of width, clamped
 		sw = clamp(m.Width*28/100, 24, 40)
 	}
 	cw := m.Width - sw
@@ -283,11 +290,7 @@ func (m Model) viewWorkspace() string {
 		cw = max(m.Width/2, 20)
 		sw = m.Width - cw
 	}
-
-	sidebar := m.viewSidebar(sw, bodyHeight)
-	content := m.viewContentPane(cw, bodyHeight)
-	body := joinHorizontal(sidebar, content)
-	return header + "\n" + body + "\n" + footer
+	return sw, cw
 }
 
 func (m Model) viewBrowserPreview(width, height int) string {
@@ -358,6 +361,9 @@ func (m Model) viewContentPane(width, height int) string {
 		body = m.viewServerInfoContent(width-2, innerH)
 	default:
 		body = dimStyle.Render(" ")
+	}
+	if m.rowDetailActive() {
+		body = m.viewRowDetailContent(width-2, innerH)
 	}
 	return panelStyle(focused, width, height).Render(clampLines(body, innerH))
 }
@@ -803,6 +809,18 @@ func (m Model) viewWorkspaceFooter() string {
 		{"tab", "pane"},
 		{"j/k", "move"},
 	}
+	if m.rowDetailActive() {
+		keys = append(keys[1:],
+			struct{ key, desc string }{"^d/^u", "page"},
+			struct{ key, desc string }{"g/G", "top/end"},
+			struct{ key, desc string }{"/", "search"},
+			struct{ key, desc string }{"n/N", "match"},
+			struct{ key, desc string }{"y", "copy"},
+			struct{ key, desc string }{"esc", "back"},
+			struct{ key, desc string }{"?", "help"},
+		)
+		return renderKeyHelpWidth(max(m.Width-2, 20), keys)
+	}
 	switch m.Screen {
 	case types.ScreenBrowser:
 		switch m.ContentMode {
@@ -840,6 +858,7 @@ func (m Model) viewWorkspaceFooter() string {
 			struct{ key, desc string }{"D", "struct"},
 			struct{ key, desc string }{"b", "db"},
 			struct{ key, desc string }{"esc", "tree"},
+			struct{ key, desc string }{"enter", "row"},
 		)
 	case types.ScreenTableDetail:
 		keys = append(keys,

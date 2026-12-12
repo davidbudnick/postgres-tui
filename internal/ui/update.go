@@ -420,6 +420,10 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.openDatabasePicker()
 	}
 
+	if m.rowDetailActive() {
+		return m.keysRowDetail(key, msg)
+	}
+
 	// Object tree search is workspace-global (not just ScreenBrowser).
 	if m.isWorkspaceScreen() {
 		if m.FilterActive {
@@ -1363,6 +1367,7 @@ func (m Model) applyTableData(msg types.TableDataLoadedMsg) (tea.Model, tea.Cmd)
 	m.DataCol = 0
 	m.Screen = types.ScreenTableData
 	m.Focus = focusContent
+	m.rowDetail = rowDetail{}
 	return m, nil
 }
 
@@ -1508,6 +1513,7 @@ func (m Model) openQuery() (tea.Model, tea.Cmd) {
 	m.Screen = types.ScreenQuery
 	m.QueryFocus = "editor"
 	m.Focus = focusContent
+	m.rowDetail = rowDetail{}
 	m.rebuildSQLCompleter()
 	prefill := ""
 	if m.CurrentObject != nil && isRelationObject(*m.CurrentObject) {
@@ -1632,6 +1638,17 @@ func (m Model) keysTableData(key string) (tea.Model, tea.Cmd) {
 		return m.openERD()
 	case ";", ":":
 		return m.openQuery()
+	case "enter":
+		if nCols > 0 && nRows > 0 {
+			title := "Data"
+			total := m.DataOffset + nRows
+			if m.CurrentObject != nil {
+				title = m.CurrentObject.FullName()
+				total = max(total, int(m.CurrentObject.RowEstimate))
+			}
+			cur := clamp(m.DataCursor, 0, nRows-1)
+			return m.openRowDetail(title, m.TableData.Columns, m.TableData.Rows[cur], m.DataOffset+cur+1, total), nil
+		}
 	}
 	return m, nil
 }
@@ -1822,6 +1839,11 @@ func (m Model) keysQuery(key string, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if m.Cmds != nil && len(m.QueryResult.Rows) > 0 {
 				row := m.QueryResult.Rows[clamp(m.DataCursor, 0, len(m.QueryResult.Rows)-1)]
 				return m, m.Cmds.CopyToClipboard(strings.Join(row, "\t"))
+			}
+		case "enter":
+			if nCols > 0 && nRows > 0 {
+				cur := clamp(m.DataCursor, 0, nRows-1)
+				return m.openRowDetail("Query result", m.QueryResult.Columns, m.QueryResult.Rows[cur], cur+1, nRows), nil
 			}
 		}
 		return m, nil
