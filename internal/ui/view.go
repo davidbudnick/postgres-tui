@@ -155,11 +155,11 @@ func (m Model) getStatusBar() string {
 
 func (m Model) viewTableDataContent(width, height int) string {
 	var b strings.Builder
-	title := "Data"
+	title := headerStyle.Render(truncate("Data", max(width-22, 8)))
 	if m.CurrentObject != nil {
-		title = m.CurrentObject.FullName()
+		title = paintName(headerStyle, m.CurrentObject.FullName(), max(width-22, 8))
 	}
-	b.WriteString(headerStyle.Render(truncate(title, max(width-22, 8))))
+	b.WriteString(title)
 	b.WriteString("  ")
 	b.WriteString(tabActiveStyle.Render("Data"))
 	b.WriteString(tabInactiveStyle.Render("Structure"))
@@ -219,10 +219,11 @@ func (m Model) viewTableDetailContent(width, height int) string {
 	if name == "" || name == "." {
 		name = d.Object.FullName()
 	}
+	head := paintName(headerStyle, name, max(width-36, 8))
 	if name == "" || name == "." {
-		name = "Object"
+		head = headerStyle.Render(truncate("Object", max(width-36, 8)))
 	}
-	b.WriteString(headerStyle.Render(truncate(name, max(width-36, 8))))
+	b.WriteString(head)
 	b.WriteString("  ")
 	if kind != "" {
 		b.WriteString(kindStyle(string(kind)).Render(kindGlyph(string(kind)) + " " + string(kind)))
