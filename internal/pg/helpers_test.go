@@ -42,6 +42,10 @@ func TestFormatCell(t *testing.T) {
 		{"float64", float64(2.5), func(s string) bool { return s != "" }},
 		{"string", "ok", func(s string) bool { return s == "ok" }},
 		{"string truncate", long, func(s string) bool { return strings.HasSuffix(s, "…") }},
+		{"json object", map[string]any{"b": 1, "a": map[string]any{"c": true}}, func(s string) bool { return s == `{"a":{"c":true},"b":1}` }},
+		{"json array", []any{"x", 2.5}, func(s string) bool { return s == `["x",2.5]` }},
+		{"json truncate", []any{long}, func(s string) bool { return strings.HasSuffix(s, "…") }},
+		{"json unmarshalable", map[string]any{"c": make(chan int)}, func(s string) bool { return strings.HasPrefix(s, "map[") }},
 		{"default", struct{ X int }{1}, func(s string) bool { return s != "" }},
 		{"default truncate", longStr(long), func(s string) bool { return strings.HasSuffix(s, "…") }},
 	}
