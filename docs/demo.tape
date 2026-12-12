@@ -57,6 +57,12 @@ Sleep 0.15s
 Type "l"
 Sleep 0.35s
 
+# Row detail
+Enter
+Sleep 1.2s
+Escape
+Sleep 0.35s
+
 # Structure (typed columns)
 Type "D"
 Sleep 2.0s
