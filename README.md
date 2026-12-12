@@ -39,6 +39,9 @@ Row detail — every column with its full value (enter on a grid row):
 Live search inside a row (/ then n/N):
 
 ![Row detail search](docs/row-detail-search.png)
+Row detail with jsonb pretty-printed and nested JSON strings expanded:
+
+![Row detail JSON](docs/row-detail-json.png)
 
 ER diagram for the current schema:
 
