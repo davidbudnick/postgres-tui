@@ -261,3 +261,80 @@ func TestRowDetailHelpers(t *testing.T) {
 		t.Fatal("cache not rebuilt on width change")
 	}
 }
+
+func TestRowDetailJSON(t *testing.T) {
+	cases := []struct {
+		name  string
+		value string
+		query string
+		lines []string
+		json  bool
+	}{
+		{"nested json string", `{"id":1,"ctx":"{\"a\":[1,2]}"}`, "", []string{"{", `  "id": 1,`, `  "ctx": {`, `    "a": [`, "      1,", "      2", "    ]", "  }", "}"}, true},
+		{"control chars", "x\ty\r\nz\x1b", "", []string{`x\ty`, `z\x1b`}, false},
+		{"lone cr", "a\rb", "", []string{`a\rb`}, false},
+		{"plain text", "hello", "", []string{"hello"}, false},
+		{"search expanded", `{"ctx":"{\"plan\":\"pro\"}"}`, "pro", []string{"{", `  "ctx": {`, `    "plan": "pro"`, "  }", "}"}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := buildRowDetailWrap([]string{"v"}, []string{tc.value}, 200)
+			var got []string
+			for _, l := range w.lines {
+				got = append(got, l.text)
+				if (l.cls != nil) != tc.json {
+					t.Fatalf("cls=%v on %q", l.cls, l.text)
+				}
+			}
+			if strings.Join(got, "\n") != strings.Join(tc.lines, "\n") {
+				t.Fatalf("got %q", got)
+			}
+			if tc.query != "" {
+				hits := rowDetailMatches(w, []string{"v"}, tc.query)
+				if len(hits) != 1 || hits[0] != 2 {
+					t.Fatalf("hits %v", hits)
+				}
+			}
+		})
+	}
+}
+
+func TestRowDetailJSONWrapAndView(t *testing.T) {
+	long := `{"k":"` + strings.Repeat("ab", 40) + `"}`
+	w := buildRowDetailWrap([]string{"v"}, []string{long}, 40)
+	for _, l := range w.lines {
+		if len(l.cls) != len(l.text) {
+			t.Fatalf("cls misaligned %q", l.text)
+		}
+	}
+	m, _ := rdPress(t, rdTableModel(t), "enter")
+	m.rowDetail.row = []string{"1", "a@x.io", `{"plan":"pro","n":null}`, "", ""}
+	m.rowDetail.wrap = &rowDetailWrap{}
+	m, _ = rdPress(t, m, "/", "p", "r", "o", "enter")
+	out := m.render()
+	if !strings.Contains(out, "plan") || !strings.Contains(out, "null") {
+		t.Fatalf("missing json in\n%s", out)
+	}
+}
+
+func TestRenderJSONLine(t *testing.T) {
+	cases := []struct {
+		name, text, q string
+		lower         string
+		want          []string
+	}{
+		{"no query", `"a": 1`, "", `"a": 1`, []string{`"a"`, "1"}},
+		{"hits", `"aXa": "a"`, "a", `"axa": "a"`, []string{"X", ": "}},
+		{"length mismatch", `"İ"`, "i", `"i̇"`, []string{"İ"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := renderJSONLine(tc.text, tc.lower, tc.q, jsonClasses(tc.text))
+			for _, w := range tc.want {
+				if !strings.Contains(got, w) {
+					t.Fatalf("missing %q in %q", w, got)
+				}
+			}
+		})
+	}
+}

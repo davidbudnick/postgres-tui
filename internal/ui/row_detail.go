@@ -16,6 +16,19 @@ const rowDetailNameMax = 24
 // rowDetailMatchStyle highlights search hits in the row detail view.
 var rowDetailMatchStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("16")).Background(lipgloss.Color(colorYellow))
 
+// JSON token classes tagged by jsonClasses.
+const (
+	jsonPunct = iota
+	jsonKey
+	jsonString
+	jsonNumber
+	jsonBool
+	jsonNull
+)
+
+// rowDetailJSONStyles colors each JSON token class in the row detail view.
+var rowDetailJSONStyles = [...]lipgloss.Style{typeJSONStyle, schemaNameStyle, typeTextStyle, typeIntStyle, typeBoolStyle, nullCellStyle}
+
 // rowDetail holds the open row detail view for one grid row.
 type rowDetail struct {
 	open    bool
@@ -48,6 +61,7 @@ type rowDetailLine struct {
 	first bool
 	text  string
 	lower string
+	cls   []byte
 }
 
 // openRowDetail opens the row detail view for row index of total in the current screen.
@@ -120,11 +134,22 @@ func buildRowDetailWrap(columns, row []string, width int) rowDetailWrap {
 		if v == "" {
 			v = "NULL"
 		}
-		v = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\t", "    ").Replace(v)
+		v, isJSON := indentJSONText(v)
 		first := true
-		for _, seg := range strings.Split(v, "\n") {
+		for _, seg := range strings.Split(strings.ReplaceAll(v, "\r\n", "\n"), "\n") {
+			seg = escapeControl(seg)
+			var cls []byte
+			if isJSON {
+				cls = jsonClasses(seg)
+			}
+			off := 0
 			for _, chunk := range chunkRunes(seg, valueW) {
-				w.lines = append(w.lines, rowDetailLine{col: i, first: first, text: chunk, lower: strings.ToLower(chunk)})
+				l := rowDetailLine{col: i, first: first, text: chunk, lower: strings.ToLower(chunk)}
+				if cls != nil {
+					l.cls = cls[off : off+len(chunk)]
+				}
+				off += len(chunk)
+				w.lines = append(w.lines, l)
 				first = false
 			}
 		}
@@ -280,6 +305,37 @@ func highlightMatches(text, lower, q string, base lipgloss.Style) string {
 	return b.String()
 }
 
+// renderJSONLine renders a JSON display line with token colors, marking each hit of q (already lowered).
+func renderJSONLine(text, lower, q string, cls []byte) string {
+	hit := make([]bool, len(text))
+	if q != "" && len(lower) == len(text) {
+		for i := strings.Index(lower, q); i >= 0; {
+			for k := i; k < i+len(q); k++ {
+				hit[k] = true
+			}
+			next := strings.Index(lower[i+len(q):], q)
+			if next < 0 {
+				break
+			}
+			i += len(q) + next
+		}
+	}
+	var b strings.Builder
+	for i := 0; i < len(text); {
+		j := i + 1
+		for j < len(text) && cls[j] == cls[i] && hit[j] == hit[i] {
+			j++
+		}
+		st := rowDetailJSONStyles[cls[i]]
+		if hit[i] {
+			st = rowDetailMatchStyle
+		}
+		b.WriteString(st.Render(text[i:j]))
+		i = j
+	}
+	return b.String()
+}
+
 // viewRowDetailContent renders the visible window of the row detail view.
 func (m Model) viewRowDetailContent(width, height int) string {
 	d := m.rowDetail
@@ -319,7 +375,11 @@ func (m Model) viewRowDetailContent(width, height int) string {
 		}
 		b.WriteString(highlightMatches(name, strings.ToLower(name), q, nameStyle))
 		b.WriteString(valueStyle.Render("  "))
-		b.WriteString(highlightMatches(l.text, l.lower, q, valueStyle))
+		if l.cls != nil && i != d.cursor {
+			b.WriteString(renderJSONLine(l.text, l.lower, q, l.cls))
+		} else {
+			b.WriteString(highlightMatches(l.text, l.lower, q, valueStyle))
+		}
 		if i == d.cursor {
 			b.WriteString(selectedStyle.Render(strings.Repeat(" ", max(width-w.nameW-2-displayWidth(l.text), 0))))
 		}
