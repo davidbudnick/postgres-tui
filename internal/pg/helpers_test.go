@@ -176,6 +176,9 @@ func TestClientDisconnectedHelpers(t *testing.T) {
 	if _, err := c.GetTableData("public", "t", 0, 10); err == nil {
 		t.Fatal("data")
 	}
+	if _, err := c.CountTableRows("public", "t"); err == nil {
+		t.Fatal("count")
+	}
 	if _, err := c.RunQuery("SELECT 1", 10); err == nil {
 		t.Fatal("query")
 	}

@@ -185,6 +185,14 @@ func (c *Commands) LoadTableData(schema, name string, offset, limit int) tea.Cmd
 	}
 }
 
+// CountTableRows counts the rows of a table.
+func (c *Commands) CountTableRows(schema, name string) tea.Cmd {
+	return func() tea.Msg {
+		n, err := c.pg.CountTableRows(schema, name)
+		return types.TableRowCountMsg{Count: n, Err: err}
+	}
+}
+
 // RunQuery executes SQL.
 func (c *Commands) RunQuery(sql string, limit int) tea.Cmd {
 	return func() tea.Msg {

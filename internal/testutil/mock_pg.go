@@ -19,6 +19,7 @@ type MockPG struct {
 	Objects   []types.SchemaObject
 	Detail    types.TableDetail
 	Data      types.QueryResult
+	RowCount  int
 	Activity  []types.ActivityRow
 	ERD       types.ERDGraph
 	Exts      []types.ExtensionInfo
@@ -249,6 +250,16 @@ func (m *MockPG) GetTableData(schema, name string, offset, limit int) (types.Que
 	_ = offset
 	_ = limit
 	return m.Data, nil
+}
+
+// CountTableRows implements PGService.
+func (m *MockPG) CountTableRows(schema, name string) (int, error) {
+	if err := m.fail("count"); err != nil {
+		return 0, err
+	}
+	_ = schema
+	_ = name
+	return m.RowCount, nil
 }
 
 // RunQuery implements PGService.

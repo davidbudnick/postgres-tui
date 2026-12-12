@@ -84,6 +84,10 @@ func TestCommands_ConnectAndBrowse(t *testing.T) {
 	if msg.(types.TableDataLoadedMsg).Err != nil {
 		t.Fatal(msg)
 	}
+	mock.RowCount = 7
+	if rc := c.CountTableRows("public", "users")().(types.TableRowCountMsg); rc.Err != nil || rc.Count != 7 {
+		t.Fatal(rc)
+	}
 	msg = c.RunQuery("SELECT 1", 10)()
 	if msg.(types.QueryResultMsg).Err != nil {
 		t.Fatal(msg)

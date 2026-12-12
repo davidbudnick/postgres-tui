@@ -994,6 +994,7 @@ func (m Model) viewHelp() string {
 			{"y", "Copy cell"},
 			{"Y", "Copy row"},
 			{"n/p", "Page"},
+			{"G", "Last row of table"},
 			{"D", "Structure"},
 			{"x", "Export CSV"},
 		}},
