@@ -2,6 +2,7 @@ package pg
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -1172,6 +1173,15 @@ func formatCell(v any) string {
 			return t[:maxCellBytes] + "…"
 		}
 		return t
+	case map[string]any, []any:
+		b, err := json.Marshal(t)
+		if err != nil {
+			b = []byte(fmt.Sprint(t))
+		}
+		if len(b) > maxCellBytes {
+			return string(b[:maxCellBytes]) + "…"
+		}
+		return string(b)
 	default:
 		s := fmt.Sprint(t)
 		if len(s) > maxCellBytes {
