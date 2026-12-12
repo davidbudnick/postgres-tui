@@ -137,7 +137,11 @@ func main() {
 				'tags', to_jsonb(ARRAY[
 					(ARRAY['new','sale','bundle','popular','limited'])[1 + ((g - 1) % 5)],
 					(ARRAY['office','gaming','travel','studio','home'])[1 + ((g - 1) % 5)]
-				])
+				]),
+				'specs', json_build_object(
+					'warranty_months', 12 * (1 + (g % 3)),
+					'box', json_build_object('width_mm', 100 + (g * 7) % 400, 'fragile', (g % 2) = 0)
+				)::text
 			)
 		 FROM generate_series(1, 250) AS g`,
 		`INSERT INTO orders (user_id, total_cents, status, created_at)
