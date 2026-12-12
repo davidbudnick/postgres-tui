@@ -32,6 +32,14 @@ Table data grid (blue selection + typed cells):
 
 ![Table data](docs/table-data.png)
 
+Row detail — every column with its full value (enter on a grid row):
+
+![Row detail](docs/row-detail.png)
+
+Live search inside a row (/ then n/N):
+
+![Row detail search](docs/row-detail-search.png)
+
 ER diagram for the current schema:
 
 ![ERD](docs/erd.png)
@@ -145,6 +153,10 @@ rm -f $(go env GOPATH)/bin/postgres-tui
 | `b` | Switch database (filterable popup) |
 | `/` | Filter objects |
 | `ctrl+p` | Command palette |
+| `enter` (grid row) | Row detail — full values of every column |
+| `/` · `n` / `N` (row detail) | Search the row · next / previous match |
+| `ctrl+d` / `ctrl+u` · `g` / `G` (row detail) | Page · top / bottom |
+| `y` (row detail) | Copy the value under the cursor |
 | `?` | Help |
 | `esc` | Back |
 | `q` | Quit |
