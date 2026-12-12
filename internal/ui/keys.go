@@ -82,7 +82,7 @@ func cycleFocus(cur focusPane, reverse bool) focusPane {
 }
 
 func (m Model) typingContext() bool {
-	if m.FilterActive || m.FilterInput.Focused() {
+	if m.FilterActive || m.FilterInput.Focused() || m.rowDetailActive() && m.rowDetail.typing {
 		return true
 	}
 	switch m.Screen {
