@@ -106,19 +106,20 @@ func (m Model) viewSidebar(width, height int) string {
 		b.WriteString(sectionStyle.Render(title))
 		b.WriteByte('\n')
 	}
-	emit := func(colored, plain string) {
+	emitNamed := func(colored, plain, name string) {
 		atCursor := idx == cursor && !searchFocused
 		switch {
 		case atCursor && focused:
-			b.WriteString(selectedStyle.Render(padRight(truncate(plain, inner), inner)))
+			b.WriteString(underlineName(selectedStyle, padRight(truncate(plain, inner), inner), name))
 		case atCursor:
-			b.WriteString(selectedDimStyle.Render(padRight(truncate(plain, inner), inner)))
+			b.WriteString(underlineName(selectedDimStyle, padRight(truncate(plain, inner), inner), name))
 		default:
 			b.WriteString(padRight(truncate(colored, inner), inner))
 		}
 		b.WriteByte('\n')
 		idx++
 	}
+	emit := func(colored, plain string) { emitNamed(colored, plain, "") }
 
 	// SCHEMAS
 	emitSection("SCHEMAS")
@@ -133,14 +134,16 @@ func (m Model) viewSidebar(width, height int) string {
 			icon = "▸"
 		}
 		count := fmt.Sprintf("%d", s.TableCount)
-		plain := packRow(fmt.Sprintf("%s %s", icon, s.Name), count, inner)
+		nameW := inner - 3 - displayWidth(count)
+		cut := truncate(s.Name, nameW)
+		plain := packRow(fmt.Sprintf("%s %s", icon, cut), count, inner)
 		var colored string
 		if active {
-			colored = packRow(accentStyle.Render(icon+" ")+schemaNameStyle.Bold(true).Render(s.Name), rowCountStyle.Render(count), inner)
+			colored = packRow(accentStyle.Render(icon+" ")+paintName(lipgloss.NewStyle().Bold(true), s.Name, nameW), rowCountStyle.Render(count), inner)
 		} else {
-			colored = packRow(dimStyle.Render(icon+" ")+schemaNameStyle.Render(s.Name), rowCountStyle.Render(count), inner)
+			colored = packRow(dimStyle.Render(icon+" ")+paintName(lipgloss.NewStyle(), s.Name, nameW), rowCountStyle.Render(count), inner)
 		}
-		emit(colored, plain)
+		emitNamed(colored, plain, cut)
 	}
 
 	// FILTERS — multi-select kinds shown in the object list
@@ -195,23 +198,28 @@ func (m Model) viewSidebar(width, height int) string {
 			rowsEst = compactInt(o.RowEstimate)
 		}
 		glyph := kindGlyph(string(o.Kind))
-		plainLeft := glyph + " " + name
+		nameW := inner - displayWidth(glyph) - 1
+		if rowsEst != "" {
+			nameW -= displayWidth(rowsEst) + 1
+		}
+		cut := truncate(name, nameW)
+		plainLeft := glyph + " " + cut
 		plain := packRow(plainLeft, rowsEst, inner)
 		colored := packRow(
-			kindStyle(string(o.Kind)).Render(glyph)+" "+normalStyle.Render(name),
+			kindStyle(string(o.Kind)).Render(glyph)+" "+paintName(lipgloss.NewStyle(), name, nameW),
 			rowCountStyle.Render(rowsEst),
 			inner,
 		)
 		// Match schema+name+kind — bare name match double-highlights table+type pairs (orders).
 		if objectIdentityMatch(m.CurrentObject, o) {
 			colored = packRow(
-				kindStyle(string(o.Kind)).Render(glyph)+" "+accentStyle.Bold(true).Render(name),
+				kindStyle(string(o.Kind)).Render(glyph)+" "+paintName(lipgloss.NewStyle().Bold(true), name, nameW),
 				sizeStyle.Render(rowsEst),
 				inner,
 			)
 		}
 		_ = i
-		emit(colored, plain)
+		emitNamed(colored, plain, cut)
 	}
 
 	// TOOLS — compact "tag name" rows (ASCII tags stay aligned in every font)
@@ -406,7 +414,7 @@ func (m Model) renderObjectPreviewBody(o types.SchemaObject, inner, height int) 
 	}
 	b.WriteString(kindStyle(kind).Bold(true).Render(kindGlyph(kind) + " " + kind))
 	b.WriteString(dimStyle.Render("  ·  "))
-	b.WriteString(titleStyle.Render(truncate(o.FullName(), max(inner-12, 8))))
+	b.WriteString(paintName(titleStyle, o.FullName(), max(inner-12, 8)))
 	b.WriteByte('\n')
 	b.WriteString(gridSepStyle.Render(strings.Repeat("─", min(inner, 80))))
 	b.WriteByte('\n')
@@ -439,7 +447,7 @@ func (m Model) renderObjectPreviewBody(o types.SchemaObject, inner, height int) 
 		case "size":
 			b.WriteString(sizeStyle.Render(r.v))
 		case "schema":
-			b.WriteString(schemaNameStyle.Render(r.v))
+			b.WriteString(paintName(lipgloss.NewStyle(), r.v, max(inner-labelW, 8)))
 		case "kind":
 			b.WriteString(kindStyle(kind).Render(r.v))
 		default:
@@ -658,15 +666,18 @@ func (m Model) viewSchemaOverviewContent(width, height int) string {
 		// Bright blue band ONLY when the content pane owns focus.
 		// Sidebar-focused: no bg at all (dim blue still looked like dual select).
 		if i == sel && contentFocused {
-			b.WriteString(selectedStyle.Render(padRight(plain, inner)))
+			b.WriteString(underlineName(selectedStyle, padRight(plain, inner), strings.TrimRight(namePlain, " ")))
 			b.WriteByte('\n')
 			continue
 		}
-		nameSt := ks
-		if i == sel {
-			nameSt = accentStyle.Bold(true)
+		nameBase := lipgloss.NewStyle()
+		if zebra {
+			nameBase = zebraStyle
 		}
-		b.WriteString(paint(nameSt, namePlain))
+		if i == sel {
+			nameBase = nameBase.Bold(true)
+		}
+		b.WriteString(paintNameCell(nameBase, o.Name, nameW))
 		if showKind {
 			b.WriteString("  ")
 			b.WriteString(paint(ks, kindPlain))
