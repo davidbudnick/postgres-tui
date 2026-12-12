@@ -315,3 +315,76 @@ func TestConstraintAndActivityStyles(t *testing.T) {
 		t.Fatal("hot duration")
 	}
 }
+
+func TestEscapeControl(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"plain é", "plain é"},
+		{"a\tb\r\nc", `a\tb\r\nc`},
+		{"\x1b[31m\x00", `\x1b[31m\x00`},
+		{"\u0085 \xff", `\x85 \xff`},
+	}
+	for _, tc := range cases {
+		if got := escapeControl(tc.in); got != tc.want {
+			t.Fatalf("escapeControl(%q)=%q want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestIndentJSONText(t *testing.T) {
+	cases := []struct {
+		name, in, want string
+		ok             bool
+	}{
+		{"not json", "hello", "hello", false},
+		{"empty", "  ", "  ", false},
+		{"invalid", "{nope", "{nope", false},
+		{"pg array", "{1,2,3}", "{1,2,3}", false},
+		{"object order kept", ` {"b":1,"a":[true,null]} `, "{\n  \"b\": 1,\n  \"a\": [\n    true,\n    null\n  ]\n}", true},
+		{"nested string", `{"ctx":"{\"x\":\"[1]\"}"}`, "{\n  \"ctx\": {\n    \"x\": [\n      1\n    ]\n  }\n}", true},
+		{"escaped nested", `["{\"k\":2}"]`, "[\n  {\n    \"k\": 2\n  }\n]", true},
+		{"key with brace kept", `{"{a}" : "[x"}`, "{\n  \"{a}\": \"[x\"\n}", true},
+		{"non json string kept", `{"a":"{oops","b":" ","c":"\uZZZZ{"}`, `{"a":"{oops","b":" ","c":"\uZZZZ{"}`, false},
+		{"plain strings", `{"a":"b","c":"  "}`, "{\n  \"a\": \"b\",\n  \"c\": \"  \"\n}", true},
+		{"unterminated", `["{}`, `["{}`, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := indentJSONText(tc.in)
+			if got != tc.want || ok != tc.ok {
+				t.Fatalf("got %q %v", got, ok)
+			}
+		})
+	}
+}
+
+func TestJSONClasses(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{`  "k": "v",`, "00111002220"},
+		{`-1.5e+2, true, false, null`, "33333330044440044444005555"},
+		{`"a\"b"`, "222222"},
+		{`"open\`, "222222"},
+		{`]`, "0"},
+	}
+	for _, tc := range cases {
+		got := jsonClasses(tc.in)
+		var b strings.Builder
+		for _, c := range got {
+			b.WriteByte('0' + c)
+		}
+		if b.String() != tc.want {
+			t.Fatalf("jsonClasses(%q)=%s want %s", tc.in, b.String(), tc.want)
+		}
+	}
+}
+
+func TestResultTableEscapesControl(t *testing.T) {
+	m := testModel(t)
+	res := types.QueryResult{Columns: []string{"v"}, Rows: [][]string{{"a\nb\tc\x1b"}}}
+	out := m.renderResultTable(res, 0, 0, 10, 80)
+	if !strings.Contains(out, `a\nb\tc\x1b`) || strings.Contains(out, "\x1b[31") {
+		t.Fatalf("not escaped:\n%q", out)
+	}
+}

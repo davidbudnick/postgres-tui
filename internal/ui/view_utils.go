@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 )
@@ -276,4 +279,140 @@ func padLeft(s string, w int) string {
 		return truncate(s, w)
 	}
 	return strings.Repeat(" ", w-dw) + s
+}
+
+// escapeControl renders s on one line, escaping control characters and invalid UTF-8 bytes.
+func escapeControl(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			fmt.Fprintf(&b, "\\x%02x", s[i])
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r < 0x20 || (r >= 0x7f && r < 0xa0):
+			fmt.Fprintf(&b, "\\x%02x", r)
+		default:
+			b.WriteRune(r)
+		}
+		i += size
+	}
+	return b.String()
+}
+
+// indentJSONText expands and indents s when it holds a JSON object or array, reporting whether it did.
+func indentJSONText(s string) (string, bool) {
+	body := strings.TrimSpace(s)
+	if len(body) == 0 || (body[0] != '{' && body[0] != '[') {
+		return s, false
+	}
+	var pretty bytes.Buffer
+	if json.Indent(&pretty, expandNestedJSON([]byte(body)), "", "  ") != nil {
+		return s, false
+	}
+	return pretty.String(), true
+}
+
+// expandNestedJSON inlines string values that hold a JSON object or array, keeping key order.
+func expandNestedJSON(raw []byte) []byte {
+	var out *bytes.Buffer
+	last := 0
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '"' {
+			continue
+		}
+		end := i + 1
+		for end < len(raw) && raw[end] != '"' {
+			if raw[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		if end >= len(raw) {
+			break
+		}
+		if nested, ok := nestedJSON(raw[i:end+1], raw[end+1:]); ok {
+			if out == nil {
+				out = &bytes.Buffer{}
+			}
+			out.Write(raw[last:i])
+			out.Write(expandNestedJSON(nested))
+			last = end + 1
+		}
+		i = end
+	}
+	if out == nil {
+		return raw
+	}
+	out.Write(raw[last:])
+	return out.Bytes()
+}
+
+// nestedJSON decodes a string value token and returns its trimmed body when it holds a JSON object or array.
+func nestedJSON(tok, rest []byte) ([]byte, bool) {
+	if bytes.IndexAny(tok, "{[") < 0 && !bytes.Contains(tok, []byte(`\u`)) {
+		return nil, false
+	}
+	if rest = bytes.TrimLeft(rest, " \t\r\n"); len(rest) > 0 && rest[0] == ':' {
+		return nil, false
+	}
+	var s string
+	if json.Unmarshal(tok, &s) != nil {
+		return nil, false
+	}
+	body := []byte(strings.TrimSpace(s))
+	if len(body) == 0 || (body[0] != '{' && body[0] != '[') || !json.Valid(body) {
+		return nil, false
+	}
+	return body, true
+}
+
+// jsonClasses tags each byte of one indented JSON line with its token class for coloring.
+func jsonClasses(s string) []byte {
+	cls := make([]byte, len(s))
+	for i := 0; i < len(s); {
+		end, k := i+1, byte(jsonPunct)
+		switch c := s[i]; {
+		case c == '"':
+			end, k = jsonStringEnd(s, i+1), jsonString
+			if strings.HasPrefix(strings.TrimLeft(s[end:], " "), ":") {
+				k = jsonKey
+			}
+		case c == '-' || (c >= '0' && c <= '9'):
+			for end < len(s) && strings.IndexByte("0123456789.eE+-", s[end]) >= 0 {
+				end++
+			}
+			k = jsonNumber
+		case strings.HasPrefix(s[i:], "true"):
+			end, k = i+4, jsonBool
+		case strings.HasPrefix(s[i:], "false"):
+			end, k = i+5, jsonBool
+		case strings.HasPrefix(s[i:], "null"):
+			end, k = i+4, jsonNull
+		}
+		for j := i; j < end; j++ {
+			cls[j] = k
+		}
+		i = end
+	}
+	return cls
+}
+
+// jsonStringEnd returns the index just past the closing quote of the string starting before start, or len(s).
+func jsonStringEnd(s string, start int) int {
+	for i := start; i < len(s); i++ {
+		if s[i] == '\\' {
+			i++
+			continue
+		}
+		if s[i] == '"' {
+			return i + 1
+		}
+	}
+	return len(s)
 }

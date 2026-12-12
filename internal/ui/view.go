@@ -600,7 +600,7 @@ func (m Model) renderResultTable(res types.QueryResult, cursorRow, cursorCol, ma
 			if i >= nCol {
 				break
 			}
-			disp := cell
+			disp := escapeControl(cell)
 			if disp == "" {
 				disp = "NULL"
 			}
@@ -674,7 +674,7 @@ func (m Model) renderResultTable(res types.QueryResult, cursorRow, cursorCol, ma
 				cell = row[j]
 			}
 			rawCells[j] = cell
-			disp := cell
+			disp := escapeControl(cell)
 			if cell == "" {
 				disp = "NULL"
 			}
