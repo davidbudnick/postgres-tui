@@ -336,6 +336,9 @@ func (m Model) viewContentPane(width, height int) string {
 	if innerH < 3 {
 		innerH = 3
 	}
+	if m.rowDetailActive() {
+		return panelStyle(focused, width, height).Render(clampLines(m.viewRowDetailContent(width-2, innerH), innerH))
+	}
 	var body string
 	switch m.Screen {
 	case types.ScreenBrowser:
@@ -361,9 +364,6 @@ func (m Model) viewContentPane(width, height int) string {
 		body = m.viewServerInfoContent(width-2, innerH)
 	default:
 		body = dimStyle.Render(" ")
-	}
-	if m.rowDetailActive() {
-		body = m.viewRowDetailContent(width-2, innerH)
 	}
 	return panelStyle(focused, width, height).Render(clampLines(body, innerH))
 }
