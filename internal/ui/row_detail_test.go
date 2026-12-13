@@ -480,3 +480,78 @@ func TestRowDetailRelayoutNoop(t *testing.T) {
 		})
 	}
 }
+
+func TestRowDetailSkipsGrid(t *testing.T) {
+	cols := make([]string, 60)
+	row := make([]string, 60)
+	for i := range cols {
+		cols[i] = fmt.Sprintf("col_%d", i)
+		row[i] = strings.Repeat("wide value ", 20)
+	}
+	huge := types.QueryResult{Columns: cols, Rows: make([][]string, 200)}
+	for i := range huge.Rows {
+		huge.Rows[i] = row
+	}
+	cases := []struct {
+		name  string
+		setup func(Model) Model
+		grow  func(Model) Model
+	}{
+		{"table data", func(m Model) Model { return m }, func(m Model) Model {
+			m.TableData = huge
+			return m
+		}},
+		{"query results", func(m Model) Model {
+			m.Screen = types.ScreenQuery
+			m.QueryFocus = "results"
+			m.QueryResult = m.TableData
+			return m
+		}, func(m Model) Model {
+			m.QueryResult = huge
+			return m
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			small, _ := rdPress(t, tc.setup(rdTableModel(t)), "enter")
+			big := tc.grow(small)
+			want := panelStyle(true, 87, 30).Render(clampLines(small.viewRowDetailContent(85, 28), 28))
+			if got := big.viewContentPane(87, 30); got != want || small.viewContentPane(87, 30) != want {
+				t.Fatalf("detail output differs:\n%s\nwant\n%s", got, want)
+			}
+			base := testing.AllocsPerRun(5, func() { _ = small.viewContentPane(87, 30) })
+			grown := testing.AllocsPerRun(5, func() { _ = big.viewContentPane(87, 30) })
+			if grown > base+5 {
+				t.Fatalf("grid rendered while detail open: %v allocs vs %v", grown, base)
+			}
+			closed := big
+			closed.rowDetail = rowDetail{}
+			if testing.AllocsPerRun(1, func() { _ = closed.viewContentPane(87, 30) }) <= grown+50 {
+				t.Fatal("huge grid too cheap to prove the skip")
+			}
+		})
+	}
+}
+
+func TestRowDetailOtherScreensRender(t *testing.T) {
+	cases := []struct {
+		name   string
+		screen types.Screen
+	}{
+		{"table detail", types.ScreenTableDetail},
+		{"activity", types.ScreenActivity},
+		{"server info", types.ScreenServerInfo},
+		{"browser", types.ScreenBrowser},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _ := rdPress(t, rdTableModel(t), "enter")
+			m.Screen = tc.screen
+			closed := m
+			closed.rowDetail = rowDetail{}
+			if !m.rowDetail.open || m.viewContentPane(87, 30) != closed.viewContentPane(87, 30) {
+				t.Fatal("detail leaked onto another screen")
+			}
+		})
+	}
+}
