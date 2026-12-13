@@ -879,6 +879,22 @@ func (c *Client) GetTableData(schema, name string, offset, limit int) (types.Que
 	return c.RunQuery(sql, limit)
 }
 
+// CountTableRows returns the exact number of rows in a table.
+func (c *Client) CountTableRows(schema, name string) (int, error) {
+	pool, err := c.poolOrErr()
+	if err != nil {
+		return 0, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
+	defer cancel()
+	var n int64
+	sql := "SELECT count(*) FROM " + quoteIdent(schema) + "." + quoteIdent(name)
+	if err := pool.QueryRow(ctx, sql).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count rows: %w", err)
+	}
+	return int(n), nil
+}
+
 // RunQuery executes SQL and returns a tabular result for SELECT-like statements.
 func (c *Client) RunQuery(sql string, limit int) (types.QueryResult, error) {
 	pool, err := c.poolOrErr()

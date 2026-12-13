@@ -86,6 +86,10 @@ func TestMockPG_AllMethods(t *testing.T) {
 	if err != nil || len(data.Rows) == 0 {
 		t.Fatal(err, data)
 	}
+	m.RowCount = 42
+	if n, err := m.CountTableRows("public", "users"); err != nil || n != 42 {
+		t.Fatal(err, n)
+	}
 	qr, err := m.RunQuery("SELECT 1", 10)
 	if err != nil || qr.SQL != "SELECT 1" {
 		t.Fatal(err, qr)
@@ -137,6 +141,7 @@ func TestMockPG_FailNext(t *testing.T) {
 			return err
 		}},
 		{"data", func(m *MockPG) error { _, err := m.GetTableData("public", "t", 0, 1); return err }},
+		{"count", func(m *MockPG) error { _, err := m.CountTableRows("public", "t"); return err }},
 		{"query", func(m *MockPG) error { _, err := m.RunQuery("SELECT 1", 1); return err }},
 		{"activity", func(m *MockPG) error { _, err := m.ListActivity(); return err }},
 		{"erd", func(m *MockPG) error { _, err := m.ListERD("public"); return err }},
