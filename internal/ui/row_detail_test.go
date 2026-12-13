@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"sort"
 	"strings"
 	"testing"
 
@@ -221,14 +223,8 @@ func TestRowDetailHelpers(t *testing.T) {
 	if rowCell([]string{"a"}, 3) != "" {
 		t.Fatal("rowCell")
 	}
-	if rowDetailMatches(rowDetailWrap{}, nil, "") != nil {
+	if hits, ranges := rowDetailMatches(rowDetailWrap{}, nil, ""); hits != nil || ranges != nil {
 		t.Fatal("empty query")
-	}
-	if got := highlightMatches("İx", "i̇x", "x", normalStyle); !strings.Contains(got, "İx") {
-		t.Fatalf("mismatch %q", got)
-	}
-	if got := highlightMatches("ab", "ab", "b", normalStyle); !strings.Contains(got, "a") {
-		t.Fatalf("highlight %q", got)
 	}
 	scrolls := []struct{ cursor, scroll, total, visible, want int }{
 		{0, 5, 20, 5, 0},
@@ -263,12 +259,14 @@ func TestRowDetailJSON(t *testing.T) {
 		query string
 		lines []string
 		json  bool
+		hits  []int
 	}{
-		{"nested json string", `{"id":1,"ctx":"{\"a\":[1,2]}"}`, "", []string{"{", `  "id": 1,`, `  "ctx": {`, `    "a": [`, "      1,", "      2", "    ]", "  }", "}"}, true},
-		{"control chars", "x\ty\r\nz\x1b", "", []string{`x\ty`, `z\x1b`}, false},
-		{"lone cr", "a\rb", "", []string{`a\rb`}, false},
-		{"plain text", "hello", "", []string{"hello"}, false},
-		{"search expanded", `{"ctx":"{\"plan\":\"pro\"}"}`, "pro", []string{"{", `  "ctx": {`, `    "plan": "pro"`, "  }", "}"}, true},
+		{"nested json string", `{"id":1,"ctx":"{\"a\":[1,2]}"}`, "", []string{"{", `  "id": 1,`, `  "ctx": {`, `    "a": [`, "      1,", "      2", "    ]", "  }", "}"}, true, nil},
+		{"control chars", "x\ty\r\nz\x1b", "", []string{`x\ty`, `z\x1b`}, false, nil},
+		{"lone cr", "a\rb", "", []string{`a\rb`}, false, nil},
+		{"plain text", "hello", "", []string{"hello"}, false, nil},
+		{"search expanded", `{"ctx":"{\"plan\":\"pro\"}"}`, "pro", []string{"{", `  "ctx": {`, `    "plan": "pro"`, "  }", "}"}, true, []int{2}},
+		{"search escaped", "a\tb\nc", `\t`, []string{`a\tb`, "c"}, false, []int{0}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -283,11 +281,8 @@ func TestRowDetailJSON(t *testing.T) {
 			if strings.Join(got, "\n") != strings.Join(tc.lines, "\n") {
 				t.Fatalf("got %q", got)
 			}
-			if tc.query != "" {
-				hits := rowDetailMatches(w, []string{"v"}, tc.query)
-				if len(hits) != 1 || hits[0] != 2 {
-					t.Fatalf("hits %v", hits)
-				}
+			if hits, _ := rowDetailMatches(w, []string{"v"}, tc.query); fmt.Sprint(hits) != fmt.Sprint(tc.hits) {
+				t.Fatalf("hits %v", hits)
 			}
 		})
 	}
@@ -338,6 +333,10 @@ func TestRowDetailJSONWrapAndView(t *testing.T) {
 			t.Fatalf("cls misaligned %q", l.text)
 		}
 	}
+	lines, hits := rowDetailMatches(w, []string{"v"}, `b"`)
+	if len(lines) != 1 || len(hits[lines[0]]) != 1 || lines[0] < 2 {
+		t.Fatalf("wrapped json hits %v %v", lines, hits)
+	}
 	m, _ := rdPress(t, rdTableModel(t), "enter")
 	m.rowDetail.row = []string{"1", "a@x.io", `{"plan":"pro","n":null}`, "", ""}
 	m.rowDetail.wrap = &rowDetailWrap{}
@@ -350,17 +349,17 @@ func TestRowDetailJSONWrapAndView(t *testing.T) {
 
 func TestRenderJSONLine(t *testing.T) {
 	cases := []struct {
-		name, text, q string
-		lower         string
-		want          []string
+		name, text string
+		ranges     [][2]int
+		want       []string
 	}{
-		{"no query", `"a": 1`, "", `"a": 1`, []string{`"a"`, "1"}},
-		{"hits", `"aXa": "a"`, "a", `"axa": "a"`, []string{"X", ": "}},
-		{"length mismatch", `"İ"`, "i", `"i̇"`, []string{"İ"}},
+		{"no ranges", `"a": 1`, nil, []string{`"a"`, "1"}},
+		{"ranges", `"aXa": "a"`, [][2]int{{1, 2}, {3, 4}, {8, 9}}, []string{"X", ": "}},
+		{"multibyte", `"İ"`, [][2]int{{1, 3}}, []string{"İ"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := renderJSONLine(tc.text, tc.lower, tc.q, jsonClasses(tc.text))
+			got := renderJSONLine(tc.text, tc.ranges, jsonClasses(tc.text))
 			for _, w := range tc.want {
 				if !strings.Contains(got, w) {
 					t.Fatalf("missing %q in %q", w, got)
@@ -394,6 +393,186 @@ func TestRowDetailWrapWide(t *testing.T) {
 			}
 			if len(w.lines) != tc.lines {
 				t.Fatalf("lines %d", len(w.lines))
+			}
+		})
+	}
+}
+
+func TestFoldRanges(t *testing.T) {
+	cases := []struct {
+		name string
+		s    string
+		q    string
+		want [][2]int
+	}{
+		{"empty query", "abc", "", nil},
+		{"no hit", "abc", "x", nil},
+		{"case insensitive", "aBcAbC", "abc", [][2]int{{0, 3}, {3, 6}}},
+		{"non overlapping", "aaaa", "aa", [][2]int{{0, 2}, {2, 4}}},
+		{"length changing fold", "İx", "x", [][2]int{{2, 3}}},
+		{"length changing hit", "aİb", "i", [][2]int{{1, 3}}},
+		{"cjk", "日本語", "本", [][2]int{{3, 6}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fq, _ := foldIndex(tc.q)
+			got := foldRanges(tc.s, fq)
+			if len(got) != len(tc.want) {
+				t.Fatalf("got %v want %v", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("got %v want %v", got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestRowDetailMatchesAcrossWraps(t *testing.T) {
+	cols := []string{"id", "body"}
+	row := []string{"1", strings.Repeat("x", 6) + "abcdef" + strings.Repeat("x", 10) + "\nABCdef tail"}
+	cases := []struct {
+		name  string
+		q     string
+		lines []int
+		hits  map[int][][2]int
+	}{
+		{"split across wrap", "abcdef", []int{1, 2, 4}, map[int][][2]int{1: {{6, 8}}, 2: {{0, 4}}, 4: {{0, 6}}}},
+		{"column name", "bod", []int{1}, map[int][][2]int{}},
+		{"column and value", "1", []int{0}, map[int][][2]int{0: {{0, 1}}}},
+		{"spans three lines", strings.Repeat("x", 4) + "abcdef" + strings.Repeat("x", 10), []int{1, 2, 3}, map[int][][2]int{1: {{2, 8}}, 2: {{0, 8}}, 3: {{0, 6}}}},
+		{"no newline crossing", "xabc", []int{1, 2}, map[int][][2]int{1: {{5, 8}}, 2: {{0, 1}}}},
+	}
+	w := buildRowDetailWrap(cols, row, 14)
+	if w.nameW != 4 || len(w.lines) != 6 || w.lines[2].text != "cdefxxxx" {
+		t.Fatalf("layout %+v", w)
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			lines, hits := rowDetailMatches(w, cols, tc.q)
+			if fmt.Sprint(lines) != fmt.Sprint(tc.lines) || fmt.Sprint(hits) != fmt.Sprint(tc.hits) {
+				t.Fatalf("lines %v hits %v", lines, hits)
+			}
+		})
+	}
+}
+
+func TestHighlightRanges(t *testing.T) {
+	cases := []struct {
+		name   string
+		text   string
+		ranges [][2]int
+		want   string
+	}{
+		{"none", "abc", nil, "abc"},
+		{"empty text", "", nil, ""},
+		{"middle", "abcde", [][2]int{{1, 3}}, "a[bc]de"},
+		{"edges", "abcde", [][2]int{{0, 1}, {4, 5}}, "[a]bcd[e]"},
+		{"whole", "ab", [][2]int{{0, 2}}, "[ab]"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var want strings.Builder
+			for i, part := range strings.Split(tc.want, "[") {
+				hit, rest, ok := strings.Cut(part, "]")
+				if !ok {
+					hit, rest = "", part
+				}
+				if hit != "" {
+					want.WriteString(rowDetailMatchStyle.Render(hit))
+				}
+				if rest != "" || i == 0 && tc.ranges == nil {
+					want.WriteString(normalStyle.Render(rest))
+				}
+			}
+			if got := highlightRanges(tc.text, tc.ranges, normalStyle); got != want.String() {
+				t.Fatalf("got %q want %q", got, want.String())
+			}
+		})
+	}
+}
+
+func TestRowDetailRelayout(t *testing.T) {
+	cases := []struct {
+		name  string
+		keys  []string
+		apply func(Model) Model
+		width int
+	}{
+		{"resize narrower with query", []string{"/", "h", "i", "j", "a", "enter", "n", "n", "n"}, func(m Model) Model {
+			nm, _ := m.Update(tea.WindowSizeMsg{Width: 70, Height: 40})
+			return nm.(Model)
+		}, 70},
+		{"resize wider with query", []string{"/", "p", "r", "o", "enter", "N"}, func(m Model) Model {
+			nm, _ := m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
+			return nm.(Model)
+		}, 200},
+		{"width change seen on key", []string{"/", "j", "a", "b", "enter", "n", "n"}, func(m Model) Model {
+			m.Width = 90
+			m, _ = rdPress(t, m, "z")
+			return m
+		}, 90},
+		{"resize without query", []string{"G"}, func(m Model) Model {
+			nm, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: 40})
+			return nm.(Model)
+		}, 60},
+		{"same width", []string{"/", "p", "enter"}, func(m Model) Model {
+			nm, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+			return nm.(Model)
+		}, 120},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _ := rdPress(t, rdTableModel(t), "enter")
+			m, _ = rdPress(t, m, tc.keys...)
+			before := m.rowDetail.rowDetailLayout(m.rowDetailWidth())
+			pos := before.anchor(m.rowDetail.cursor)
+			m = tc.apply(m)
+			d := m.rowDetail
+			w := d.rowDetailLayout(m.rowDetailWidth())
+			if m.Width != tc.width || d.wrap.width != m.rowDetailWidth() {
+				t.Fatalf("width %d wrap %d", m.Width, d.wrap.width)
+			}
+			lines, hits := rowDetailMatches(w, d.columns, d.query)
+			if fmt.Sprint(d.matches) != fmt.Sprint(lines) || fmt.Sprint(d.hits) != fmt.Sprint(hits) {
+				t.Fatalf("stale matches %v want %v", d.matches, lines)
+			}
+			l := w.lines[d.cursor]
+			if l.seg != pos.seg || pos.off < l.off || pos.off > l.off+len(l.text) {
+				t.Fatalf("cursor moved off text: %+v from %+v", l, pos)
+			}
+			if d.scroll < 0 || d.scroll > d.cursor || d.cursor >= d.scroll+m.rowDetailVisible() {
+				t.Fatalf("scroll %d cursor %d", d.scroll, d.cursor)
+			}
+			if d.query != "" && !strings.Contains(m.render(), fmt.Sprintf("%d/%d", sort.SearchInts(d.matches, d.cursor+1), len(lines))) {
+				t.Fatal("counter not updated")
+			}
+		})
+	}
+}
+
+func TestRowDetailRelayoutNoop(t *testing.T) {
+	cases := []struct {
+		name string
+		m    func(Model) Model
+	}{
+		{"closed", func(m Model) Model { return m }},
+		{"never laid out", func(m Model) Model {
+			m, _ = rdPress(t, m, "enter")
+			m.Width = 80
+			return m
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := tc.m(rdTableModel(t))
+			got := m.relayoutRowDetail()
+			if got.rowDetail.cursor != m.rowDetail.cursor || got.rowDetail.matches != nil {
+				t.Fatalf("changed %+v", got.rowDetail)
+			}
+			if m.rowDetail.wrap != nil && m.rowDetail.wrap.lines != nil {
+				t.Fatal("laid out")
 			}
 		})
 	}
