@@ -28,6 +28,25 @@ type sequencedCountMsg struct {
 
 // Update implements tea.Model.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	res, cmd := m.update(msg)
+	return m.cancelLeftTableLoad(res.(Model)), cmd
+}
+
+// cancelLeftTableLoad drops a pending table load when the table data screen is left.
+func (m Model) cancelLeftTableLoad(nm Model) Model {
+	if m.Screen != types.ScreenTableData || nm.Screen == types.ScreenTableData || nm.contentSeq != m.contentSeq {
+		return nm
+	}
+	nm.contentSeq++
+	nm.dataLandLast = false
+	if m.Loading && nm.Loading {
+		nm.Loading = false
+	}
+	return nm
+}
+
+// update routes a message to its handler.
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.Width = msg.Width

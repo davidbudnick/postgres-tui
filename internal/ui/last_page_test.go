@@ -156,3 +156,69 @@ func TestApplyTableDataKeepsLandLastOnEmptyPage(t *testing.T) {
 		t.Fatalf("offset=%d cursor=%d", m.DataOffset, m.DataCursor)
 	}
 }
+
+func TestLeavingTableCancelsLastPageJump(t *testing.T) {
+	tests := []struct {
+		name      string
+		leave     string
+		afterRows bool
+		want      types.Screen
+	}{
+		{"esc during count", "esc", false, types.ScreenBrowser},
+		{"query during count", ":", false, types.ScreenQuery},
+		{"esc during page load", "esc", true, types.ScreenBrowser},
+		{"query during page load", ":", true, types.ScreenQuery},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, mock := lastPageModel(t, 10)
+			mock.RowCount = 25
+			mock.Data = pageRows(5)
+			nm, c := m.Update(key("G"))
+			m = nm.(Model)
+			if tt.afterRows {
+				m, c = runCmd(t, m, c)
+			}
+			pending := c()
+			nm, _ = m.Update(key(tt.leave))
+			m = nm.(Model)
+			if m.Screen != tt.want || m.Loading {
+				t.Fatalf("screen=%v loading=%v", m.Screen, m.Loading)
+			}
+			nm, next := m.Update(pending)
+			m = nm.(Model)
+			if next != nil || m.Screen != tt.want || m.DataOffset != 0 || m.dataLandLast {
+				t.Fatalf("screen=%v offset=%d cmd=%v", m.Screen, m.DataOffset, next != nil)
+			}
+		})
+	}
+}
+
+func TestCancelLeftTableLoadKeepsNewLoads(t *testing.T) {
+	tests := []struct {
+		name    string
+		from    types.Screen
+		to      types.Screen
+		bump    bool
+		wantSeq int
+	}{
+		{"stays on table", types.ScreenTableData, types.ScreenTableData, false, 1},
+		{"not from table", types.ScreenBrowser, types.ScreenQuery, false, 1},
+		{"new load started", types.ScreenTableData, types.ScreenTableDetail, true, 2},
+		{"left table", types.ScreenTableData, types.ScreenBrowser, false, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := lastPageModel(t, 10)
+			m.Screen, m.contentSeq = tt.from, 1
+			nm := m
+			nm.Screen = tt.to
+			if tt.bump {
+				nm.contentSeq++
+			}
+			if got := m.cancelLeftTableLoad(nm).contentSeq; got != tt.wantSeq {
+				t.Fatalf("seq=%d", got)
+			}
+		})
+	}
+}
