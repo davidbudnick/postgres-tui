@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -32,6 +33,7 @@ type rowDetail struct {
 	query   string
 	from    int
 	matches []int
+	hits    map[int][][2]int
 	wrap    *rowDetailWrap
 }
 
@@ -40,14 +42,28 @@ type rowDetailWrap struct {
 	width int
 	nameW int
 	lines []rowDetailLine
+	segs  []rowDetailSeg
 }
 
-// rowDetailLine is one display line of the detail body.
+// rowDetailSeg is one newline-separated piece of a value and the first line it wraps onto.
+type rowDetailSeg struct {
+	text string
+	line int
+}
+
+// rowDetailLine is one display line of the detail body, a slice of segment seg starting at byte off.
 type rowDetailLine struct {
 	col   int
 	first bool
 	text  string
-	lower string
+	seg   int
+	off   int
+}
+
+// rowDetailPos anchors a display position to a byte offset within a segment so it survives rewrapping.
+type rowDetailPos struct {
+	seg int
+	off int
 }
 
 // openRowDetail opens the row detail view for row index of total in the current screen.
@@ -123,8 +139,11 @@ func buildRowDetailWrap(columns, row []string, width int) rowDetailWrap {
 		v = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\t", "    ").Replace(v)
 		first := true
 		for _, seg := range strings.Split(v, "\n") {
+			w.segs = append(w.segs, rowDetailSeg{text: seg, line: len(w.lines)})
+			off := 0
 			for _, chunk := range chunkWidth(seg, valueW) {
-				w.lines = append(w.lines, rowDetailLine{col: i, first: first, text: chunk, lower: strings.ToLower(chunk)})
+				w.lines = append(w.lines, rowDetailLine{col: i, first: first, text: chunk, seg: len(w.segs) - 1, off: off})
+				off += len(chunk)
 				first = false
 			}
 		}
@@ -148,19 +167,93 @@ func chunkWidth(s string, n int) []string {
 	return append(out, s[start:])
 }
 
-// rowDetailMatches lists the line indexes whose value or column name contains q.
-func rowDetailMatches(w rowDetailWrap, columns []string, q string) []int {
-	q = strings.ToLower(q)
-	if q == "" {
+// foldIndex lowercases s rune by rune and maps each byte of the result, plus its end, back to a byte offset in s.
+func foldIndex(s string) (string, []int) {
+	var b strings.Builder
+	idx := make([]int, 0, len(s)+1)
+	for i, r := range s {
+		n := b.Len()
+		b.WriteRune(unicode.ToLower(r))
+		for range b.Len() - n {
+			idx = append(idx, i)
+		}
+	}
+	return b.String(), append(idx, len(s))
+}
+
+// foldRanges returns the byte ranges of s holding each non-overlapping case-insensitive hit of the folded query fq.
+func foldRanges(s, fq string) [][2]int {
+	if fq == "" {
 		return nil
+	}
+	lower, idx := foldIndex(s)
+	var out [][2]int
+	for at := 0; ; {
+		i := strings.Index(lower[at:], fq)
+		if i < 0 {
+			return out
+		}
+		out = append(out, [2]int{idx[at+i], idx[at+i+len(fq)]})
+		at += i + len(fq)
+	}
+}
+
+// rowDetailMatches searches whole value segments and column names for q, returning the sorted lines hit and the value byte ranges to mark per line.
+func rowDetailMatches(w rowDetailWrap, columns []string, q string) ([]int, map[int][][2]int) {
+	fq, _ := foldIndex(q)
+	if fq == "" {
+		return nil, nil
+	}
+	hits := map[int][][2]int{}
+	for si, s := range w.segs {
+		j := s.line
+		for _, r := range foldRanges(s.text, fq) {
+			for j+1 < len(w.lines) && w.lines[j+1].seg == si && w.lines[j+1].off <= r[0] {
+				j++
+			}
+			for k := j; k < len(w.lines) && w.lines[k].seg == si && w.lines[k].off < r[1]; k++ {
+				l := w.lines[k]
+				hits[k] = append(hits[k], [2]int{max(r[0], l.off) - l.off, min(r[1], l.off+len(l.text)) - l.off})
+			}
+		}
 	}
 	var out []int
 	for i, l := range w.lines {
-		if strings.Contains(l.lower, q) || l.first && strings.Contains(strings.ToLower(columns[l.col]), q) {
+		if hits[i] != nil || l.first && foldRanges(columns[l.col], fq) != nil {
 			out = append(out, i)
 		}
 	}
-	return out
+	return out, hits
+}
+
+// anchor returns the segment position shown at line i, clamped to the layout.
+func (w rowDetailWrap) anchor(i int) rowDetailPos {
+	l := w.lines[clamp(i, 0, len(w.lines)-1)]
+	return rowDetailPos{seg: l.seg, off: l.off}
+}
+
+// lineAt returns the line that shows segment position p.
+func (w rowDetailWrap) lineAt(p rowDetailPos) int {
+	j := w.segs[p.seg].line
+	for j+1 < len(w.lines) && w.lines[j+1].seg == p.seg && w.lines[j+1].off <= p.off {
+		j++
+	}
+	return j
+}
+
+// relayoutRowDetail rewraps the row detail for the current width, keeping cursor, scroll, search origin and matches on the same text.
+func (m Model) relayoutRowDetail() Model {
+	d := &m.rowDetail
+	width := m.rowDetailWidth()
+	if !d.open || len(d.wrap.lines) == 0 || d.wrap.width == width {
+		return m
+	}
+	old := *d.wrap
+	cursor, scroll, from := old.anchor(d.cursor), old.anchor(d.scroll), old.anchor(d.from)
+	w := d.rowDetailLayout(width)
+	d.cursor, d.scroll, d.from = w.lineAt(cursor), w.lineAt(scroll), w.lineAt(from)
+	d.matches, d.hits = rowDetailMatches(w, d.columns, d.query)
+	return m.moveRowDetail(d.cursor)
 }
 
 // rowDetailScroll returns a scroll offset that keeps cursor inside a window of visible lines.
@@ -185,7 +278,7 @@ func (m Model) moveRowDetail(line int) Model {
 // searchRowDetail recomputes matches for the live query and jumps to the first one from where the search began.
 func (m Model) searchRowDetail() Model {
 	d := &m.rowDetail
-	d.matches = rowDetailMatches(d.rowDetailLayout(m.rowDetailWidth()), d.columns, d.query)
+	d.matches, d.hits = rowDetailMatches(d.rowDetailLayout(m.rowDetailWidth()), d.columns, d.query)
 	if len(d.matches) == 0 {
 		return m.moveRowDetail(d.from)
 	}
@@ -209,11 +302,12 @@ func (m Model) jumpRowDetailMatch(dir int) Model {
 
 // keysRowDetail handles keys while the row detail view is open.
 func (m Model) keysRowDetail(key string, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	m = m.relayoutRowDetail()
 	d := &m.rowDetail
 	if d.typing {
 		switch key {
 		case "esc":
-			d.typing, d.query, d.matches = false, "", nil
+			d.typing, d.query, d.matches, d.hits = false, "", nil, nil
 		case "enter":
 			d.typing = false
 		case "backspace":
@@ -246,7 +340,7 @@ func (m Model) keysRowDetail(key string, msg tea.KeyPressMsg) (tea.Model, tea.Cm
 	case "G", "end":
 		return m.moveRowDetail(len(d.rowDetailLayout(m.rowDetailWidth()).lines) - 1), nil
 	case "/":
-		d.typing, d.query, d.matches, d.from = true, "", nil, d.cursor
+		d.typing, d.query, d.matches, d.hits, d.from = true, "", nil, nil, d.cursor
 	case "n":
 		return m.jumpRowDetailMatch(1), nil
 	case "N":
@@ -260,25 +354,19 @@ func (m Model) keysRowDetail(key string, msg tea.KeyPressMsg) (tea.Model, tea.Cm
 	return m, nil
 }
 
-// highlightMatches renders text with base, marking each case-insensitive hit of q (already lowered) in the match style.
-func highlightMatches(text, lower, q string, base lipgloss.Style) string {
-	if q == "" || len(lower) != len(text) {
-		return base.Render(text)
-	}
+// highlightRanges renders text with base, marking the sorted byte ranges in the match style.
+func highlightRanges(text string, ranges [][2]int, base lipgloss.Style) string {
 	var b strings.Builder
-	for {
-		i := strings.Index(lower, q)
-		if i < 0 {
-			break
+	at := 0
+	for _, r := range ranges {
+		if r[0] > at {
+			b.WriteString(base.Render(text[at:r[0]]))
 		}
-		if i > 0 {
-			b.WriteString(base.Render(text[:i]))
-		}
-		b.WriteString(rowDetailMatchStyle.Render(text[i : i+len(q)]))
-		text, lower = text[i+len(q):], lower[i+len(q):]
+		b.WriteString(rowDetailMatchStyle.Render(text[r[0]:r[1]]))
+		at = r[1]
 	}
-	if text != "" {
-		b.WriteString(base.Render(text))
+	if at < len(text) || at == 0 {
+		b.WriteString(base.Render(text[at:]))
 	}
 	return b.String()
 }
@@ -309,7 +397,7 @@ func (m Model) viewRowDetailContent(width, height int) string {
 
 	visible := max(height-2, 1)
 	scroll := rowDetailScroll(d.cursor, d.scroll, len(w.lines), visible)
-	q := strings.ToLower(d.query)
+	q, _ := foldIndex(d.query)
 	for i := scroll; i < min(scroll+visible, len(w.lines)); i++ {
 		l := w.lines[i]
 		name := strings.Repeat(" ", w.nameW)
@@ -320,9 +408,9 @@ func (m Model) viewRowDetailContent(width, height int) string {
 		if i == d.cursor {
 			nameStyle, valueStyle = selectedStyle, selectedStyle
 		}
-		b.WriteString(highlightMatches(name, strings.ToLower(name), q, nameStyle))
+		b.WriteString(highlightRanges(name, foldRanges(name, q), nameStyle))
 		b.WriteString(valueStyle.Render("  "))
-		b.WriteString(highlightMatches(l.text, l.lower, q, valueStyle))
+		b.WriteString(highlightRanges(l.text, d.hits[i], valueStyle))
 		if i == d.cursor {
 			b.WriteString(selectedStyle.Render(strings.Repeat(" ", max(width-w.nameW-2-displayWidth(l.text), 0))))
 		}

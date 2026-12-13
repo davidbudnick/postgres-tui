@@ -32,7 +32,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.QueryArea.SetWidth(max(msg.Width/2-6, 30))
 			m.QueryArea.SetHeight(6)
 		}
-		return m, nil
+		return m.relayoutRowDetail(), nil
 
 	case types.StatusMsg:
 		m.StatusMsg = msg.Text
