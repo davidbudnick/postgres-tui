@@ -5,12 +5,12 @@ Require ./bin/postgres-tui
 
 Set Shell "zsh"
 Set FontSize 16
-Set FontFamily "SF Mono"
+Set FontFamily "FiraCode Nerd Font Mono"
 Set Theme "Dracula"
-Set Width 1400
-Set Height 900
+Set Width 1600
+Set Height 960
 Set TypingSpeed 0.02s
-Set Padding 12
+Set Padding 16
 Set Framerate 20
 
 Hide
