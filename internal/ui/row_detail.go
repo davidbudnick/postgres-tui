@@ -123,7 +123,7 @@ func buildRowDetailWrap(columns, row []string, width int) rowDetailWrap {
 		v = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\t", "    ").Replace(v)
 		first := true
 		for _, seg := range strings.Split(v, "\n") {
-			for _, chunk := range chunkRunes(seg, valueW) {
+			for _, chunk := range chunkWidth(seg, valueW) {
 				w.lines = append(w.lines, rowDetailLine{col: i, first: first, text: chunk, lower: strings.ToLower(chunk)})
 				first = false
 			}
@@ -132,17 +132,20 @@ func buildRowDetailWrap(columns, row []string, width int) rowDetailWrap {
 	return w
 }
 
-// chunkRunes splits s into pieces of at most n runes, keeping one empty piece for an empty string.
-func chunkRunes(s string, n int) []string {
-	r := []rune(s)
-	if len(r) == 0 {
-		return []string{""}
+// chunkWidth splits s into pieces at most n cells wide, keeping one empty piece for an empty string.
+func chunkWidth(s string, n int) []string {
+	out := []string{}
+	start, w, prev := 0, 0, rune(0)
+	for i, r := range s {
+		rw := displayWidth(string(r))
+		if i > start && rw > 0 && prev != '\u200d' && w+rw > n {
+			out = append(out, s[start:i])
+			start, w = i, 0
+		}
+		w += rw
+		prev = r
 	}
-	out := make([]string, 0, (len(r)+n-1)/n)
-	for i := 0; i < len(r); i += n {
-		out = append(out, string(r[i:min(i+n, len(r))]))
-	}
-	return out
+	return append(out, s[start:])
 }
 
 // rowDetailMatches lists the line indexes whose value or column name contains q.

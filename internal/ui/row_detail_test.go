@@ -218,12 +218,6 @@ func TestRowDetailClosedByReload(t *testing.T) {
 }
 
 func TestRowDetailHelpers(t *testing.T) {
-	if got := chunkRunes("", 4); len(got) != 1 || got[0] != "" {
-		t.Fatalf("chunk empty %q", got)
-	}
-	if got := chunkRunes("héllo", 2); strings.Join(got, "|") != "hé|ll|o" {
-		t.Fatalf("chunk %q", got)
-	}
 	if rowCell([]string{"a"}, 3) != "" {
 		t.Fatal("rowCell")
 	}
@@ -259,5 +253,54 @@ func TestRowDetailHelpers(t *testing.T) {
 	}
 	if again := d.rowDetailLayout(50); again.lines[0].text != "changed" {
 		t.Fatal("cache not rebuilt on width change")
+	}
+}
+
+func TestChunkWidth(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		n    int
+		want []string
+	}{
+		{"empty", "", 4, []string{""}},
+		{"ascii", "abcdefg", 3, []string{"abc", "def", "g"}},
+		{"accented", "héllo", 2, []string{"hé", "ll", "o"}},
+		{"cjk", "日本語テキスト", 4, []string{"日本", "語テ", "キス", "ト"}},
+		{"cjk odd width", "日本語", 3, []string{"日", "本", "語"}},
+		{"mixed", "a日b本", 3, []string{"a日", "b本"}},
+		{"emoji", "😀😀x", 3, []string{"😀", "😀x"}},
+		{"narrower than rune", "日本", 1, []string{"日", "本"}},
+		{"zero width", "x", 0, []string{"x"}},
+		{"combining stays", "abéc", 3, []string{"abé", "c"}},
+		{"zwj sequence stays", "a👩‍💻b", 3, []string{"a👩‍💻", "b"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := chunkWidth(tc.in, tc.n)
+			if strings.Join(got, "|") != strings.Join(tc.want, "|") || len(got) != len(tc.want) {
+				t.Fatalf("got %q want %q", got, tc.want)
+			}
+			if strings.Join(got, "") != tc.in {
+				t.Fatalf("lost text %q", got)
+			}
+			for _, c := range got {
+				if displayWidth(c) > max(tc.n, 2) {
+					t.Fatalf("chunk %q wider than %d", c, tc.n)
+				}
+			}
+		})
+	}
+}
+
+func TestRowDetailWrapWide(t *testing.T) {
+	w := buildRowDetailWrap([]string{"v"}, []string{strings.Repeat("日", 20)}, 20)
+	for _, l := range w.lines {
+		if displayWidth(l.text) > 20-w.nameW-2 {
+			t.Fatalf("line %q wider than value column", l.text)
+		}
+	}
+	if len(w.lines) != 3 {
+		t.Fatalf("lines %d", len(w.lines))
 	}
 }
