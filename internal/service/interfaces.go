@@ -50,6 +50,7 @@ type PGService interface {
 	GetTableDetail(schema, name string) (types.TableDetail, error)
 	GetObjectDetail(schema, name string, kind types.ObjectKind) (types.TableDetail, error)
 	GetTableData(schema, name string, offset, limit int) (types.QueryResult, error)
+	CountTableRows(schema, name string) (int, error)
 	RunQuery(sql string, limit int) (types.QueryResult, error)
 	ListActivity() ([]types.ActivityRow, error)
 	ListERD(schema string) (types.ERDGraph, error)

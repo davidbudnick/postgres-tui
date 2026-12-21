@@ -237,3 +237,26 @@ func TestLiveListERDDefaultSchema(t *testing.T) {
 		t.Fatal(g.Schema)
 	}
 }
+
+func TestLiveCountTableRows(t *testing.T) {
+	c := liveClient(t)
+	tests := []struct {
+		name    string
+		table   string
+		wantErr bool
+	}{
+		{"users", "users", false},
+		{"missing", "no_such_table_xyz", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			n, err := c.CountTableRows("public", tt.table)
+			if (err != nil) != tt.wantErr {
+				t.Fatal(err)
+			}
+			if !tt.wantErr && n <= 0 {
+				t.Fatalf("count=%d", n)
+			}
+		})
+	}
+}
