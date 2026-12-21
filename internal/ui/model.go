@@ -136,6 +136,7 @@ type Model struct {
 	PageSize      int
 	DetailTab     int // 0 columns, 1 indexes, 2 constraints
 	contentSeq    int
+	rowDetail     rowDetail
 
 	QueryArea       *textarea.Model
 	QueryResult     types.QueryResult

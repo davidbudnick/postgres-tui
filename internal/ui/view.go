@@ -996,6 +996,7 @@ func (m Model) viewHelp() string {
 			{"n/p", "Page"},
 			{"D", "Structure"},
 			{"x", "Export CSV"},
+			{"enter", "Row detail"},
 		}},
 		{"Query", [][2]string{
 			{";", "Open editor"},
@@ -1005,6 +1006,16 @@ func (m Model) viewHelp() string {
 			{"↑↓", "Cycle suggests"},
 			{"esc", "Dismiss/back"},
 			{"x", "Export CSV"},
+			{"enter", "Row detail"},
+		}},
+		{"Row detail", [][2]string{
+			{"j/k", "Scroll"},
+			{"^d/^u", "Page"},
+			{"g/G", "Top/bottom"},
+			{"/", "Search"},
+			{"n/N", "Next/prev match"},
+			{"y", "Copy value"},
+			{"esc", "Close search/back"},
 		}},
 	}
 
