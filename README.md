@@ -50,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/davidbudnick/postgres-tui/main/inst
 brew tap davidbudnick/homebrew-tap
 brew install --cask postgres-tui
 
-# Go (requires Go 1.26+)
+# Go (requires Go 1.27+)
 go install github.com/davidbudnick/postgres-tui@latest
 ```
 
@@ -97,7 +97,7 @@ Download the latest release from the [Releases](https://github.com/davidbudnick/
 
 ### Using Go Install
 
-> **Note:** Requires Go 1.26 or later.
+> **Note:** Requires Go 1.27 or later.
 
 ```bash
 go install github.com/davidbudnick/postgres-tui@latest
